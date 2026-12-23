@@ -40,3 +40,7 @@ On the Daily Entry page, choose **Choose folder & sync** and sign in to Google. 
 Install dependencies with `npm install`, then start the app with `npm start`. The app is available at `http://localhost:4200/`.
 
 Run the production build with `npm run build` and tests with `npm test -- --watch=false`.
+
+## CI/CD
+
+GitHub Actions runs the tests and a production build for pull requests targeting `main` and pushes to `main`. Successful pushes to `main` are deployed to GitHub Pages. To enable deployment, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
