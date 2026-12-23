@@ -1,0 +1,300 @@
+<main>
+  <section class="page-heading">
+    <div>
+      <p class="eyebrow">YOUR MONEY, MADE CLEAR</p>
+      <h1>A little more <span>in control.</span></h1>
+      <p class="page-intro">
+        Keep your daily spending simple. See the bigger picture when the month adds up.
+      </p>
+    </div>
+    <div class="heading-note">
+      <span class="note-icon" aria-hidden="true">✳</span>
+      <span>Backed up locally.<br /><strong>Drive sync is optional.</strong></span>
+    </div>
+  </section>
+
+  @if (store.storageError()) {
+    <div class="alert" role="alert">{{ store.storageError() }}</div>
+  }
+
+  <div class="dashboard">
+    <section class="panel daily-panel" aria-labelledby="daily-title">
+      <div class="panel-heading daily-heading">
+        <div>
+          <p class="eyebrow">DAILY ENTRY</p>
+          <h2 id="daily-title">Your day, line by line</h2>
+        </div>
+        <label class="date-picker">
+          <span class="sr-only">Choose expense date</span>
+          <input type="date" [value]="store.selectedDate()" (change)="store.onDateChange($event)" />
+        </label>
+      </div>
+
+      <div class="entry-instructions">
+        <span class="instruction-icon" aria-hidden="true">↳</span>
+        <p>One expense per line. Type an amount, what it was for, then a category.</p>
+      </div>
+
+      <label class="sr-only" for="expense-entry">Enter expenses, one per line</label>
+      <textarea
+        id="expense-entry"
+        class="expense-input"
+        [value]="store.draft()"
+        (input)="store.onDraftInput($event)"
+        spellcheck="false"
+        placeholder="200 OnWatch :essential&#10;45 Coffee :non-essential&#10;1200 Internet bill :fees&#10;75 Birthday gift :one-off"
+      ></textarea>
+
+      <div class="format-hint">
+        <span class="format-label">FORMAT</span>
+        <code>200 OnWatch :essential</code>
+        <span class="hint-divider">·</span>
+        <span>amount description :category</span>
+      </div>
+
+      @if (store.parsed().issues.length) {
+        <div class="parse-errors" role="alert">
+          <strong
+            >Check {{ store.parsed().issues.length === 1 ? 'this line' : 'these lines' }}:</strong
+          >
+          @for (issue of store.parsed().issues; track issue.line) {
+            @if (issue.suggestedCategory) {
+              <span class="category-suggestion-row">
+                Line {{ issue.line }} category looks like a typo.
+                <button
+                  type="button"
+                  class="category-suggestion"
+                  (click)="store.applyCategorySuggestion(issue.line, issue.suggestedCategory)"
+                >
+                  Use :{{ issue.suggestedCategory }}
+                </button>
+              </span>
+            } @else {
+              <span
+                >Line {{ issue.line }} needs the format
+                <code>amount description :category</code>.</span
+              >
+            }
+          }
+          <small>Categories: essential, non-essential, fees, one-off.</small>
+        </div>
+      }
+
+      <div class="preview-heading">
+        <div>
+          <p class="eyebrow">LIVE PREVIEW</p>
+          <h3>
+            Line items <span class="item-count">{{ store.parsed().expenses.length }}</span>
+          </h3>
+        </div>
+        <span class="preview-total">{{
+          store.formatMoney(store.dayTotal(store.parsed().expenses))
+        }}</span>
+      </div>
+
+      @if (store.parsed().expenses.length) {
+        <div class="expense-list">
+          @for (expense of store.parsed().expenses; track $index) {
+            <div class="expense-row">
+              <span class="expense-dot" [class]="'expense-dot ' + expense.category"></span>
+              <span class="expense-description">{{ expense.description }}</span>
+              <span class="category-pill" [class]="'category-pill ' + expense.category">
+                {{ store.categoryLabels[expense.category] }}
+              </span>
+              <strong class="expense-amount">{{ store.formatMoney(expense.amount) }}</strong>
+            </div>
+          }
+        </div>
+      } @else if (store.parsed().issues.length === 0) {
+        <div class="empty-preview">
+          <span class="empty-sparkle" aria-hidden="true">✳</span>
+          <p>Your expenses will show up here as you type.</p>
+        </div>
+      }
+
+      <div class="save-row">
+        @if (store.notice()) {
+          <p class="save-notice" role="status">{{ store.notice() }}</p>
+        } @else {
+          <p class="save-note">Changes are saved only when you choose to save.</p>
+        }
+        <button
+          class="save-button"
+          type="button"
+          (click)="store.saveDay()"
+          [disabled]="store.parsed().issues.length > 0 || store.syncing()"
+        >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4 3.5h10l2.5 2.5v10H3.5v-12A.5.5 0 0 1 4 3.5Z" />
+            <path d="M6.5 3.5v4h6v-4M6.5 16v-5h7v5" />
+          </svg>
+          Save this day
+        </button>
+      </div>
+
+      <section class="drive-sync" aria-labelledby="drive-sync-title">
+        <div class="drive-sync-copy">
+          <span class="drive-icon" aria-hidden="true">↗</span>
+          <div>
+            <h3 id="drive-sync-title">Google Drive backup</h3>
+            <p>
+              @if (drive.folderName()) {
+                Sync folder: {{ drive.folderName() }}
+              } @else {
+                Optional backup. Pick a Drive folder to sync across devices.
+              }
+            </p>
+          </div>
+        </div>
+        <div class="drive-actions">
+          @if (drive.folderId()) {
+            <button
+              type="button"
+              class="change-folder-button"
+              (click)="store.syncWithDrive(true)"
+              [disabled]="store.syncing()"
+            >
+              Change folder
+            </button>
+          }
+          <button
+            type="button"
+            class="drive-button"
+            (click)="store.syncWithDrive()"
+            [disabled]="store.syncing()"
+          >
+            @if (store.syncing()) {
+              Syncing…
+            } @else if (drive.folderId()) {
+              Sign in &amp; sync
+            } @else {
+              Choose folder &amp; sync
+            }
+          </button>
+        </div>
+        @if (store.syncError()) {
+          <p class="drive-message error" role="alert">{{ store.syncError() }}</p>
+        } @else if (store.syncMessage()) {
+          <p class="drive-message" role="status">{{ store.syncMessage() }}</p>
+        }
+        @if (drive.storageError()) {
+          <p class="drive-message error" role="alert">{{ drive.storageError() }}</p>
+        }
+      </section>
+    </section>
+
+    <aside class="right-column">
+      <section class="panel month-panel" aria-labelledby="month-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">MONTH AT A GLANCE</p>
+            <h2 id="month-title">The big picture</h2>
+          </div>
+          <label class="month-picker">
+            <span class="sr-only">Choose report month</span>
+            <input
+              type="month"
+              [value]="store.selectedMonth()"
+              (change)="store.onMonthChange($event)"
+            />
+          </label>
+        </div>
+
+        <div class="total-card">
+          <span>Total spent</span>
+          <strong>{{ store.formatMoney(store.monthTotal()) }}</strong>
+          <small
+            >{{ store.monthExpenseCount() }}
+            {{ store.monthExpenseCount() === 1 ? 'expense' : 'expenses' }} across
+            {{ store.savedDayCount() }} {{ store.savedDayCount() === 1 ? 'day' : 'days' }}</small
+          >
+          <div class="total-decoration" aria-hidden="true">〰</div>
+        </div>
+
+        <div class="category-section">
+          <div class="section-label">
+            <h3>By category</h3>
+            <span>{{ store.selectedMonth() }}</span>
+          </div>
+          @for (category of store.categories; track category) {
+            <div class="category-summary">
+              <div class="category-summary-top">
+                <span class="category-name">
+                  <span class="category-dot" [class]="'category-dot ' + category"></span>
+                  {{ store.categoryLabels[category] }}
+                </span>
+                <strong>{{ store.formatMoney(store.categoryTotals()[category]) }}</strong>
+              </div>
+              <div class="progress-track">
+                <span
+                  class="progress-fill"
+                  [class]="'progress-fill ' + category"
+                  [style.width.%]="
+                    store.monthTotal()
+                      ? (store.categoryTotals()[category] / store.monthTotal()) * 100
+                      : 0
+                  "
+                ></span>
+              </div>
+            </div>
+          }
+        </div>
+
+        <button
+          class="export-button"
+          type="button"
+          (click)="exportMonth()"
+          [disabled]="store.monthExpenseCount() === 0"
+        >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M10 3v9m0 0 3.5-3.5M10 12 6.5 8.5M4 13v3.5h12V13" />
+          </svg>
+          Export monthly CSV
+        </button>
+      </section>
+
+      <section class="panel activity-panel" aria-labelledby="activity-title">
+        <div class="section-label activity-title-row">
+          <div>
+            <p class="eyebrow">YOUR HISTORY</p>
+            <h2 id="activity-title">Days this month</h2>
+          </div>
+          <span class="day-count">{{ store.savedDayCount() }}</span>
+        </div>
+
+        @if (store.monthEntries().length) {
+          <div class="day-list">
+            @for (entry of store.monthEntries(); track entry[0]) {
+              <button
+                type="button"
+                class="day-row"
+                [class.selected]="entry[0] === store.selectedDate()"
+                (click)="store.selectDay(entry[0])"
+              >
+                <span class="day-date">
+                  <strong>{{ entry[0] | date: 'd' }}</strong>
+                  <span>{{ entry[0] | date: 'EEE, MMM' }}</span>
+                </span>
+                <span class="day-detail"
+                  >{{ entry[1].length }} {{ entry[1].length === 1 ? 'item' : 'items' }}</span
+                >
+                <strong class="day-total">{{ store.formatMoney(store.dayTotal(entry[1])) }}</strong>
+                <span class="day-arrow" aria-hidden="true">›</span>
+              </button>
+            }
+          </div>
+        } @else {
+          <div class="empty-days">
+            <span aria-hidden="true">☼</span>
+            <p>No saved days yet.<br />Your monthly story starts with the first one.</p>
+          </div>
+        }
+      </section>
+    </aside>
+  </div>
+
+  <footer class="page-footer">
+    <span>© {{ store.todayDate.slice(0, 4) }} Sawarni Manu</span>
+    <span>Local data stays on this device unless you choose Drive sync.</span>
+  </footer>
+</main>

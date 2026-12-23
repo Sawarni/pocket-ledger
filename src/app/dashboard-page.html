@@ -1,0 +1,162 @@
+<main class="report-page">
+  <section class="page-heading">
+    <div>
+      <p class="eyebrow">YOUR YEAR, IN VIEW</p>
+      <h1>Spending <span>dashboard.</span></h1>
+      <p class="page-intro">A clear view of your month-by-month spending and where it goes.</p>
+    </div>
+    <div class="heading-note report-period">
+      <span class="note-icon" aria-hidden="true">◷</span>
+      <span
+        >Calendar year to date<br /><strong>{{ year }} · through {{ throughDate }}</strong></span
+      >
+    </div>
+  </section>
+
+  @if (store.storageError()) {
+    <div class="alert" role="alert">{{ store.storageError() }}</div>
+  }
+
+  <section class="report-summary">
+    <article class="panel ytd-card">
+      <span class="report-label">YEAR TO DATE · {{ year }}</span>
+      <strong>{{ store.formatMoney(store.yearToDateTotal()) }}</strong>
+      <span
+        >{{ store.yearToDateEntries().length }} spending
+        {{ store.yearToDateEntries().length === 1 ? 'day' : 'days' }} recorded</span
+      >
+      <div class="ytd-decoration" aria-hidden="true">〰</div>
+    </article>
+    <article class="panel summary-card">
+      <span class="report-label">THIS MONTH</span>
+      <strong>{{ store.formatMoney(store.currentMonthTotal()) }}</strong>
+      <span>Saved expenses this month</span>
+    </article>
+    <article class="panel summary-card">
+      <span class="report-label">MONTHS TRACKED</span>
+      <strong>{{ store.yearToDateMonths().length }}</strong>
+      <span>January through this month</span>
+    </article>
+  </section>
+
+  <section class="category-report">
+    <div class="report-section-heading">
+      <div>
+        <p class="eyebrow">YEAR-TO-DATE MIX</p>
+        <h2>Where it went</h2>
+      </div>
+      <span class="report-period-label">{{ year }} so far</span>
+    </div>
+    <div class="category-report-grid">
+      @for (category of store.categories; track category) {
+        <article class="panel category-report-card">
+          <div class="category-report-top">
+            <span class="category-name">
+              <span class="category-dot" [class]="'category-dot ' + category"></span>
+              {{ store.categoryLabels[category] }}
+            </span>
+            <span class="category-share">
+              {{
+                store.yearToDateTotal()
+                  ? ((store.yearToDateCategories()[category] / store.yearToDateTotal()) * 100
+                    | number: '1.0-0')
+                  : 0
+              }}%
+            </span>
+          </div>
+          <strong>{{ store.formatMoney(store.yearToDateCategories()[category]) }}</strong>
+          <div class="progress-track">
+            <span
+              class="progress-fill"
+              [class]="'progress-fill ' + category"
+              [style.width.%]="
+                store.yearToDateTotal()
+                  ? (store.yearToDateCategories()[category] / store.yearToDateTotal()) * 100
+                  : 0
+              "
+            ></span>
+          </div>
+        </article>
+      }
+    </div>
+  </section>
+
+  <section class="panel monthly-report" aria-labelledby="monthly-report-title">
+    <div class="report-section-heading monthly-heading">
+      <div>
+        <p class="eyebrow">MONTH BY MONTH</p>
+        <h2 id="monthly-report-title">Your spending through the year</h2>
+      </div>
+      <span class="report-period-label">Totals include saved expenses only</span>
+    </div>
+
+    @if (store.yearToDateTotal()) {
+      <div class="monthly-bars">
+        @for (month of store.yearToDateMonths(); track month.key) {
+          <div class="monthly-bar-row">
+            <span class="monthly-bar-label">{{ month.label }}</span>
+            <div class="monthly-bar-track">
+              @if (month.total) {
+                <span
+                  class="monthly-bar-fill"
+                  [style.width.%]="(month.total / store.largestMonthTotal()) * 100"
+                ></span>
+              } @else {
+                <span class="monthly-bar-empty"></span>
+              }
+            </div>
+            <strong>{{ store.formatMoney(month.total) }}</strong>
+          </div>
+        }
+      </div>
+    } @else {
+      <div class="report-empty">
+        <span aria-hidden="true">✳</span>
+        <p>
+          No expenses saved for {{ year }} yet.<br />Once you save a day, your year-to-date report
+          will appear here.
+        </p>
+      </div>
+    }
+  </section>
+
+  <section class="panel monthly-table-panel">
+    <div class="report-section-heading monthly-heading">
+      <div>
+        <p class="eyebrow">CATEGORY DETAIL</p>
+        <h2>Monthly breakdown</h2>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table class="monthly-table">
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">Essential</th>
+            <th scope="col">Non-essential</th>
+            <th scope="col">Fees</th>
+            <th scope="col">One-off</th>
+            <th scope="col">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (month of store.yearToDateMonths(); track month.key) {
+            <tr>
+              <th scope="row">{{ month.label }}</th>
+              <td>{{ store.formatMoney(month.categories['essential']) }}</td>
+              <td>{{ store.formatMoney(month.categories['non-essential']) }}</td>
+              <td>{{ store.formatMoney(month.categories['fees']) }}</td>
+              <td>{{ store.formatMoney(month.categories['one-off']) }}</td>
+              <td class="table-total">{{ store.formatMoney(month.total) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="page-footer">
+    <span>© {{ store.todayDate.slice(0, 4) }} Sawarni Manu</span>
+    <span>Year-to-date includes saved entries dated January 1 through today.</span>
+  </footer>
+</main>
