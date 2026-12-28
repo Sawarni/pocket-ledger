@@ -46,6 +46,7 @@ app-root {
   --theme-panel-tint: #d1e2d3;
   --theme-panel-muted: #cadccd;
   --theme-panel-decoration: rgba(225, 242, 223, 0.13);
+  --theme-glow: rgba(232, 241, 220, 0.62);
   display: block;
   min-height: 100vh;
 }
@@ -95,6 +96,7 @@ app-root[data-theme='blue'] {
   --theme-panel-tint: #d2e0f3;
   --theme-panel-muted: #c9d9ef;
   --theme-panel-decoration: rgba(225, 237, 252, 0.14);
+  --theme-glow: rgba(220, 232, 250, 0.62);
 }
 
 app-root[data-theme='pink'] {
@@ -142,6 +144,7 @@ app-root[data-theme='pink'] {
   --theme-panel-tint: #f1d5e2;
   --theme-panel-muted: #ebc8d8;
   --theme-panel-decoration: rgba(255, 232, 241, 0.14);
+  --theme-glow: rgba(248, 222, 235, 0.62);
 }
 
 app-root[data-theme='purple'] {
@@ -189,6 +192,7 @@ app-root[data-theme='purple'] {
   --theme-panel-tint: #ded5f0;
   --theme-panel-muted: #d2c8e8;
   --theme-panel-decoration: rgba(239, 232, 255, 0.14);
+  --theme-glow: rgba(232, 224, 248, 0.62);
 }
 
 app-root[data-theme='burgundy'] {
@@ -236,12 +240,13 @@ app-root[data-theme='burgundy'] {
   --theme-panel-tint: #ead5db;
   --theme-panel-muted: #dfc5cc;
   --theme-panel-decoration: rgba(250, 230, 235, 0.14);
+  --theme-glow: rgba(242, 222, 227, 0.62);
 }
 
 .app-shell {
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 86% 0%, rgba(232, 241, 220, 0.62), transparent 34rem), var(--cream);
+    radial-gradient(ellipse at 86% 0%, var(--theme-glow), transparent 34rem), var(--cream);
   color: var(--ink);
 }
 
