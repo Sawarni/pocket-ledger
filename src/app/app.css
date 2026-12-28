@@ -586,6 +586,35 @@ h3 {
   white-space: nowrap;
 }
 
+.drive-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: #9a7650;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.drive-status.connected {
+  color: #477754;
+}
+
+.drive-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.drive-session-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #8c9a90;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
 .drive-actions {
   display: flex;
   align-items: center;
@@ -1252,6 +1281,10 @@ h3 {
   .topbar {
     height: 66px;
     padding: 0 20px;
+  }
+
+  .expense-input {
+    font-size: 16px;
   }
 
   .topbar-right {

@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { ExpenseStore, parseExpenseText } from './expense-store';
-import { mergeExpenseSnapshots } from './google-drive-sync.service';
+import { mergeExpenseSnapshots, GoogleDriveSyncService } from './google-drive-sync.service';
+import { DailyEntryPage } from './daily-entry-page';
 import { routes } from './app.routes';
 
 describe('App', () => {
@@ -26,6 +27,31 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('a[href="/dashboard"]')?.textContent).toContain('Dashboard');
     expect(compiled.querySelector('router-outlet')).toBeTruthy();
+  });
+
+  it('shows whether the saved Drive folder has an active sign-in', () => {
+    const drive = TestBed.inject(GoogleDriveSyncService);
+    drive.folderId.set('folder-id');
+    drive.folderName.set('Pocket Ledger');
+
+    const fixture = TestBed.createComponent(DailyEntryPage);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('.drive-status')?.textContent).toContain('Sign-in required');
+    expect(compiled.querySelector('.drive-session-note')?.textContent).toContain(
+      'Google sign-in is temporary',
+    );
+    expect(compiled.querySelector('.drive-button')?.textContent).toContain('Sign in & sync');
+
+    drive.connected.set(true);
+    fixture.detectChanges();
+
+    expect(compiled.querySelector('.drive-status')?.textContent).toContain('Connected');
+    expect(compiled.querySelector('.drive-session-note')).toBeNull();
+    expect(compiled.querySelector('.drive-button')?.textContent).toContain('Sync now');
+
+    fixture.destroy();
   });
 
   it('parses expense lines and normalizes category aliases', () => {

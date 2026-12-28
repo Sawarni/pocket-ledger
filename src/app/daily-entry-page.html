@@ -144,6 +144,22 @@
                 Optional backup. Pick a Drive folder to sync across devices.
               }
             </p>
+            <span
+              class="drive-status"
+              [class.connected]="drive.connected() && !!drive.folderId()"
+              role="status"
+            >
+              <span class="drive-status-dot" aria-hidden="true"></span>
+              @if (store.syncing()) {
+                Syncing with Google Drive
+              } @else if (drive.folderId() && drive.connected()) {
+                Connected
+              } @else if (drive.folderId()) {
+                Sign-in required
+              } @else {
+                Not connected
+              }
+            </span>
           </div>
         </div>
         <div class="drive-actions">
@@ -165,6 +181,8 @@
           >
             @if (store.syncing()) {
               Syncing…
+            } @else if (drive.folderId() && drive.connected()) {
+              Sync now
             } @else if (drive.folderId()) {
               Sign in &amp; sync
             } @else {
@@ -172,6 +190,12 @@
             }
           </button>
         </div>
+        @if (drive.folderId() && !drive.connected()) {
+          <p class="drive-session-note">
+            The folder is saved, but Google sign-in is temporary and may be needed again after a
+            reload or when access expires.
+          </p>
+        }
         @if (store.syncError()) {
           <p class="drive-message error" role="alert">{{ store.syncError() }}</p>
         } @else if (store.syncMessage()) {

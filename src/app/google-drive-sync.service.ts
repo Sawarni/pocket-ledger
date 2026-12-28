@@ -107,14 +107,21 @@ export class GoogleDriveSyncService {
   readonly storageError = signal<string | null>(null);
   readonly folderId = signal<string | null>(this.readFolderId());
   readonly folderName = signal<string | null>(this.readFolderName());
+  readonly connected = signal(false);
 
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
+  private tokenExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private scriptsReady: Promise<void> | null = null;
   private pickerReady: Promise<void> | null = null;
 
   get canAutoSync(): boolean {
-    return !!this.folderId() && !!this.accessToken && Date.now() < this.tokenExpiresAt;
+    return (
+      !!this.folderId() &&
+      this.connected() &&
+      !!this.accessToken &&
+      Date.now() < this.tokenExpiresAt
+    );
   }
 
   async sync(local: ExpenseSnapshot, changeFolder = false): Promise<ExpenseSnapshot | null> {
@@ -200,7 +207,11 @@ export class GoogleDriveSyncService {
           }
 
           this.accessToken = response.access_token;
-          this.tokenExpiresAt = Date.now() + Math.max((response.expires_in ?? 3600) - 60, 0) * 1000;
+          const expiresIn = Math.max((response.expires_in ?? 3600) - 60, 0);
+          this.tokenExpiresAt = Date.now() + expiresIn * 1000;
+          this.connected.set(true);
+          if (this.tokenExpiryTimer) clearTimeout(this.tokenExpiryTimer);
+          this.tokenExpiryTimer = setTimeout(() => this.clearAccessToken(), expiresIn * 1000);
           resolve(response.access_token);
         },
         error_callback: (error) => reject(new Error(error.message || 'Google sign-in failed.')),
@@ -410,12 +421,21 @@ export class GoogleDriveSyncService {
       },
     });
     if (!response.ok) {
+      if (response.status === 401) this.clearAccessToken();
       const detail = await response.text();
       throw new Error(
         `Google Drive sync failed (${response.status}): ${detail || response.statusText}`,
       );
     }
     return response;
+  }
+
+  private clearAccessToken(): void {
+    this.accessToken = null;
+    this.tokenExpiresAt = 0;
+    this.connected.set(false);
+    if (this.tokenExpiryTimer) clearTimeout(this.tokenExpiryTimer);
+    this.tokenExpiryTimer = null;
   }
 
   private fromDriveBackup(value: unknown): ExpenseSnapshot {
