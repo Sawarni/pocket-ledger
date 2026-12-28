@@ -2,9 +2,14 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { ExpenseStore, parseExpenseText } from './expense-store';
-import { mergeExpenseSnapshots, GoogleDriveSyncService } from './google-drive-sync.service';
+import {
+  mergeExpenseSnapshots,
+  partitionExpenseSnapshot,
+  GoogleDriveSyncService,
+} from './google-drive-sync.service';
 import { DailyEntryPage } from './daily-entry-page';
 import { routes } from './app.routes';
+import { vi } from 'vitest';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -168,5 +173,151 @@ describe('App', () => {
     expect(merged.days['2026-01-01'][0].description).toBe('New cloud');
     expect(merged.days['2026-01-02'][0].description).toBe('Local only');
     expect(merged.days['2026-01-03'][0].description).toBe('Cloud only');
+  });
+
+  it('partitions expense snapshots by month and preserves each day timestamp', () => {
+    const partitions = partitionExpenseSnapshot({
+      days: {
+        '2026-01-31': [{ amount: 10, description: 'January', category: 'essential' }],
+        '2026-02-01': [{ amount: 20, description: 'February', category: 'fees' }],
+      },
+      updatedAt: {
+        '2026-01-31': '2026-01-31T10:00:00.000Z',
+        '2026-02-01': '2026-02-01T10:00:00.000Z',
+      },
+    });
+
+    expect(Object.keys(partitions).sort()).toEqual(['2026-01', '2026-02']);
+    expect(partitions['2026-01'].days['2026-01-31'][0].description).toBe('January');
+    expect(partitions['2026-01'].updatedAt['2026-01-31']).toBe('2026-01-31T10:00:00.000Z');
+    expect(partitions['2026-02'].days['2026-02-01'][0].description).toBe('February');
+  });
+
+  it('migrates the legacy Drive backup into month files and leaves it unchanged', async () => {
+    const drive = TestBed.inject(GoogleDriveSyncService);
+    drive.folderId.set('folder-id');
+    Object.defineProperty(drive, 'accessToken', { value: 'test-token', writable: true });
+    Object.defineProperty(drive, 'tokenExpiresAt', {
+      value: Date.now() + 60_000,
+      writable: true,
+    });
+
+    const legacyBackup = {
+      version: 1,
+      days: {
+        '2026-03-04': {
+          expenses: [{ amount: 25, description: 'Lunch', category: 'essential' }],
+          updatedAt: '2026-03-04T10:00:00.000Z',
+        },
+      },
+    };
+    const uploadedFiles = new Map<string, { name: string; value: unknown }>();
+    let uploadCount = 0;
+    let legacyListReads = 0;
+    const patchedFileIds: string[] = [];
+    const jsonResponse = (value: unknown) =>
+      new Response(JSON.stringify(value), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? 'GET';
+
+      if (url.pathname === '/drive/v3/files' && method === 'GET') {
+        const query = url.searchParams.get('q') ?? '';
+        const files = [...uploadedFiles.entries()].map(([id, file]) => ({
+          id,
+          name: file.name,
+          modifiedTime: '2026-03-04T10:00:00.000Z',
+        }));
+        if (query.includes("name='pocket-ledger-index.json'")) {
+          return jsonResponse({
+            files: files.filter((file) => file.name === 'pocket-ledger-index.json'),
+          });
+        }
+        if (query.includes("name contains 'pocket-ledger-data-'")) {
+          return jsonResponse({
+            files: files.filter((file) => /^pocket-ledger-data-\d{4}-\d{2}\.json$/.test(file.name)),
+          });
+        }
+        if (query.includes("name='pocket-ledger-data.json'")) {
+          legacyListReads++;
+          return jsonResponse({
+            files: [{ id: 'legacy-file', name: 'pocket-ledger-data.json' }],
+          });
+        }
+        throw new Error(`Unexpected Drive file query: ${query}`);
+      }
+
+      if (url.pathname.endsWith('/legacy-file') && url.searchParams.has('alt')) {
+        return jsonResponse(legacyBackup);
+      }
+
+      const fileId = url.pathname.split('/').pop() ?? '';
+      if (url.searchParams.has('alt')) {
+        const file = uploadedFiles.get(fileId);
+        if (!file) throw new Error(`Unexpected Drive file download: ${fileId}`);
+        return jsonResponse(file.value);
+      }
+
+      if (method === 'POST') {
+        const requestBody = init?.body;
+        if (!(requestBody instanceof Blob)) throw new Error('Expected multipart Drive upload.');
+        const body = await requestBody.text();
+        const payloadHeader = 'Content-Type: application/json\r\n\r\n';
+        const payloadStart = body.indexOf(payloadHeader) + payloadHeader.length;
+        const payloadEnd = body.indexOf('\r\n--', payloadStart);
+        const value: unknown = JSON.parse(body.slice(payloadStart, payloadEnd));
+        const month =
+          value && typeof value === 'object' && 'month' in value && typeof value.month === 'string'
+            ? value.month
+            : null;
+        const id = `uploaded-${++uploadCount}`;
+        uploadedFiles.set(id, {
+          name: month ? `pocket-ledger-data-${month}.json` : 'pocket-ledger-index.json',
+          value,
+        });
+        return jsonResponse({ id });
+      }
+
+      if (method === 'PATCH') {
+        patchedFileIds.push(fileId);
+        return jsonResponse({});
+      }
+
+      throw new Error(`Unexpected Drive request: ${method} ${url}`);
+    });
+
+    try {
+      const local = { days: {}, updatedAt: {} };
+      const migrated = await drive.sync(local);
+      expect(migrated?.days['2026-03-04'][0].description).toBe('Lunch');
+
+      const monthFile = [...uploadedFiles.entries()].find(([, file]) =>
+        file.name.startsWith('pocket-ledger-data-'),
+      );
+      expect(monthFile?.[1].value).toEqual({
+        version: 2,
+        month: '2026-03',
+        days: legacyBackup.days,
+      });
+
+      const indexFile = [...uploadedFiles.values()].find(
+        (file) => file.name === 'pocket-ledger-index.json',
+      );
+      expect(indexFile?.value).toEqual({
+        version: 2,
+        files: { '2026-03': monthFile?.[0] },
+        legacyImported: true,
+      });
+      expect(patchedFileIds).not.toContain('legacy-file');
+
+      await drive.sync(local);
+      expect(legacyListReads).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

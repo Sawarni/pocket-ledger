@@ -15,7 +15,7 @@ Save a day to keep it in this browser. The daily page shows monthly totals and c
 
 ## Optional Google Drive sync
 
-Drive sync keeps a backup JSON file in a folder selected through Google Drive Picker. Local storage remains enabled as a local copy. To enable Drive sync:
+Drive sync keeps a small index and one JSON backup per month in a folder selected through Google Drive Picker. Local storage remains enabled as a local copy. To enable Drive sync:
 
 1. Create a Google Cloud project and enable the **Google Drive API** and **Google Picker API**.
 2. Configure the OAuth consent screen. While the app is in testing mode, add your Google account as a test user.
@@ -34,6 +34,8 @@ Drive sync keeps a backup JSON file in a folder selected through Google Drive Pi
 These are browser credentials, not private server secrets. Restrict the API key to the required API and website origins. Never put a client secret in this Angular app.
 
 On the Daily Entry page, choose **Choose folder & sync** and sign in to Google. On another device, use the same Google account and choose the same Drive folder to restore and sync the data. A successful connection keeps the latest saved version for each day; saving while connected also syncs automatically. If versions of the same day differ, the most recently saved version wins.
+
+The first sync after the monthly-backup update imports the existing `pocket-ledger-data.json` backup, verifies the monthly files, then leaves the original file unchanged as a recovery copy. Upgrade all devices before syncing with the same folder: older app versions only read the original single-file format and will not see changes written to monthly files.
 
 ## Development
 

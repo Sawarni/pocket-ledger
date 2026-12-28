@@ -24,6 +24,24 @@ interface DriveBackup {
   days: Record<string, DriveDay>;
 }
 
+interface DriveMonthBackup {
+  version: 2;
+  month: string;
+  days: Record<string, DriveDay>;
+}
+
+interface DriveIndex {
+  version: 2;
+  files: Record<string, string>;
+  legacyImported: boolean;
+}
+
+interface DriveFile {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+}
+
 interface GoogleTokenResponse {
   access_token?: string;
   expires_in?: number;
@@ -80,6 +98,8 @@ interface GoogleWindow extends Window {
 }
 
 const DRIVE_FILE_NAME = 'pocket-ledger-data.json';
+const DRIVE_INDEX_FILE_NAME = 'pocket-ledger-index.json';
+const DRIVE_MONTH_FILE_PREFIX = 'pocket-ledger-data-';
 const FOLDER_ID_KEY = 'pocket-ledger-drive-folder-id';
 const FOLDER_NAME_KEY = 'pocket-ledger-drive-folder-name';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -100,6 +120,21 @@ export function mergeExpenseSnapshots(
   }
 
   return { days, updatedAt };
+}
+
+export function partitionExpenseSnapshot(
+  snapshot: ExpenseSnapshot,
+): Record<string, ExpenseSnapshot> {
+  const partitions: Record<string, ExpenseSnapshot> = {};
+
+  for (const [date, expenses] of Object.entries(snapshot.days)) {
+    const month = date.slice(0, 7);
+    const partition = (partitions[month] ??= { days: {}, updatedAt: {} });
+    partition.days[date] = expenses;
+    partition.updatedAt[date] = snapshot.updatedAt[date] ?? '';
+  }
+
+  return partitions;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -136,18 +171,7 @@ export class GoogleDriveSyncService {
     const folderId = this.folderId();
     if (!folderId) throw new Error('Choose a Google Drive folder before syncing.');
 
-    const file = await this.findBackupFile(token, folderId);
-    const remote = file ? await this.downloadBackup(token, file.id) : { days: {}, updatedAt: {} };
-    const merged = mergeExpenseSnapshots(local, remote);
-    const backup = this.toDriveBackup(merged);
-
-    if (file) {
-      await this.updateBackupFile(token, file.id, backup);
-    } else {
-      await this.createBackupFile(token, folderId, backup);
-    }
-
-    return merged;
+    return this.syncSnapshot(token, folderId, local);
   }
 
   async autoSync(local: ExpenseSnapshot): Promise<ExpenseSnapshot | null> {
@@ -156,15 +180,112 @@ export class GoogleDriveSyncService {
     const folderId = this.folderId();
     if (!token || !folderId) return null;
 
-    const file = await this.findBackupFile(token, folderId);
-    const remote = file ? await this.downloadBackup(token, file.id) : { days: {}, updatedAt: {} };
-    const merged = mergeExpenseSnapshots(local, remote);
-    const backup = this.toDriveBackup(merged);
+    return this.syncSnapshot(token, folderId, local);
+  }
 
-    if (file) {
-      await this.updateBackupFile(token, file.id, backup);
-    } else {
-      await this.createBackupFile(token, folderId, backup);
+  private async syncSnapshot(
+    token: string,
+    folderId: string,
+    local: ExpenseSnapshot,
+  ): Promise<ExpenseSnapshot> {
+    const indexFile = await this.findFile(token, folderId, DRIVE_INDEX_FILE_NAME);
+    const index = indexFile
+      ? this.fromDriveIndex(await this.downloadJson(token, indexFile.id))
+      : null;
+    const listedMonthFiles = await this.findMonthFiles(token, folderId);
+    const monthFiles = new Map<string, DriveFile>();
+
+    for (const [month, fileId] of Object.entries(index?.files ?? {})) {
+      const candidates = listedMonthFiles.get(month);
+      const indexedFile = candidates?.find((file) => file.id === fileId);
+      if (!indexedFile) {
+        throw new Error(
+          `Google Drive is missing the backup file for ${month}. No data was changed.`,
+        );
+      }
+      monthFiles.set(month, indexedFile);
+    }
+
+    let remote: ExpenseSnapshot = { days: {}, updatedAt: {} };
+    const shardSnapshots = new Map<string, ExpenseSnapshot>();
+    for (const [month, candidates] of listedMonthFiles) {
+      const indexedFile = monthFiles.get(month);
+      const file = indexedFile ?? candidates[0];
+      if (!file) continue;
+      monthFiles.set(month, file);
+
+      let shard: ExpenseSnapshot = { days: {}, updatedAt: {} };
+      for (const candidate of candidates) {
+        const candidateShard = this.fromDriveMonthBackup(
+          await this.downloadJson(token, candidate.id),
+          month,
+        );
+        shard = mergeExpenseSnapshots(shard, candidateShard);
+      }
+      shardSnapshots.set(month, shard);
+      remote = mergeExpenseSnapshots(remote, shard);
+    }
+
+    if (!index?.legacyImported) {
+      const legacyFile = await this.findFile(token, folderId, DRIVE_FILE_NAME);
+      if (legacyFile) {
+        remote = mergeExpenseSnapshots(remote, await this.downloadBackup(token, legacyFile.id));
+      }
+    }
+
+    const merged = mergeExpenseSnapshots(local, remote);
+    const partitions = partitionExpenseSnapshot(merged);
+    const changedShards: Array<{ month: string; fileId: string; snapshot: ExpenseSnapshot }> = [];
+    for (const [month, partition] of Object.entries(partitions)) {
+      const currentShard = shardSnapshots.get(month) ?? { days: {}, updatedAt: {} };
+      if (this.snapshotsEqual(currentShard, partition)) continue;
+
+      const file = monthFiles.get(month);
+      const backup = this.toDriveMonthBackup(month, partition);
+      if (file) {
+        await this.updateJsonFile(token, file.id, backup);
+        changedShards.push({ month, fileId: file.id, snapshot: partition });
+      } else {
+        const id = await this.createJsonFile(
+          token,
+          folderId,
+          `${DRIVE_MONTH_FILE_PREFIX}${month}.json`,
+          backup,
+        );
+        monthFiles.set(month, {
+          id,
+          name: `${DRIVE_MONTH_FILE_PREFIX}${month}.json`,
+        });
+        changedShards.push({ month, fileId: id, snapshot: partition });
+      }
+    }
+
+    if (!index?.legacyImported) {
+      for (const { month, fileId, snapshot } of changedShards) {
+        const verified = this.fromDriveMonthBackup(await this.downloadJson(token, fileId), month);
+        if (!this.snapshotsEqual(snapshot, verified)) {
+          throw new Error(
+            `The Google Drive backup for ${month} could not be verified. The legacy backup was kept unchanged.`,
+          );
+        }
+      }
+    }
+
+    const nextIndex: DriveIndex = {
+      version: 2,
+      files: Object.fromEntries(
+        [...monthFiles.entries()]
+          .sort(([monthA], [monthB]) => monthA.localeCompare(monthB))
+          .map(([month, file]) => [month, file.id]),
+      ),
+      legacyImported: true,
+    };
+    if (!index || !this.indexesEqual(index, nextIndex)) {
+      if (indexFile) {
+        await this.updateJsonFile(token, indexFile.id, nextIndex);
+      } else {
+        await this.createJsonFile(token, folderId, DRIVE_INDEX_FILE_NAME, nextIndex);
+      }
     }
 
     return merged;
@@ -331,71 +452,145 @@ export class GoogleDriveSyncService {
     }
   }
 
-  private async findBackupFile(token: string, folderId: string): Promise<{ id: string } | null> {
-    const query = `'${folderId}' in parents and name='${DRIVE_FILE_NAME}' and trashed=false`;
+  private async findFile(token: string, folderId: string, name: string): Promise<DriveFile | null> {
+    const files = await this.listFiles(token, folderId, `name='${name}'`);
+    return files[0] ?? null;
+  }
+
+  private async findMonthFiles(token: string, folderId: string): Promise<Map<string, DriveFile[]>> {
+    const files = await this.listFiles(
+      token,
+      folderId,
+      `name contains '${DRIVE_MONTH_FILE_PREFIX}'`,
+    );
+    const monthFiles = new Map<string, DriveFile[]>();
+    for (const file of files) {
+      const month = file.name.match(/^pocket-ledger-data-(\d{4}-\d{2})\.json$/)?.[1];
+      if (!month || !this.isMonth(month)) continue;
+      const monthFilesForKey = monthFiles.get(month) ?? [];
+      monthFilesForKey.push(file);
+      monthFiles.set(month, monthFilesForKey);
+    }
+    return monthFiles;
+  }
+
+  private async listFiles(
+    token: string,
+    folderId: string,
+    nameFilter: string,
+  ): Promise<DriveFile[]> {
+    const query = `'${folderId}' in parents and ${nameFilter} and trashed=false`;
     const url = new URL('https://www.googleapis.com/drive/v3/files');
     url.searchParams.set('q', query);
-    url.searchParams.set('fields', 'files(id,name,modifiedTime)');
+    url.searchParams.set('fields', 'nextPageToken,files(id,name,modifiedTime)');
     url.searchParams.set('orderBy', 'modifiedTime desc');
-    url.searchParams.set('pageSize', '10');
-    const response = await this.driveRequest(token, url.toString());
-    const result: unknown = await response.json();
-    if (
-      !result ||
-      typeof result !== 'object' ||
-      !('files' in result) ||
-      !Array.isArray(result.files)
-    ) {
-      throw new Error('Google Drive returned an invalid file listing.');
-    }
-    const first = result.files[0];
-    return first && typeof first === 'object' && 'id' in first && typeof first.id === 'string'
-      ? { id: first.id }
-      : null;
+    url.searchParams.set('pageSize', '1000');
+
+    const files: DriveFile[] = [];
+    let pageToken: string | undefined;
+    do {
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const response = await this.driveRequest(token, url.toString());
+      const result: unknown = await response.json();
+      if (
+        !result ||
+        typeof result !== 'object' ||
+        !('files' in result) ||
+        !Array.isArray(result.files)
+      ) {
+        throw new Error('Google Drive returned an invalid file listing.');
+      }
+
+      for (const entry of result.files) {
+        if (
+          !entry ||
+          typeof entry !== 'object' ||
+          !('id' in entry) ||
+          typeof entry.id !== 'string' ||
+          !('name' in entry) ||
+          typeof entry.name !== 'string'
+        ) {
+          throw new Error('Google Drive returned an invalid file listing.');
+        }
+        files.push({
+          id: entry.id,
+          name: entry.name,
+          modifiedTime:
+            'modifiedTime' in entry && typeof entry.modifiedTime === 'string'
+              ? entry.modifiedTime
+              : undefined,
+        });
+      }
+
+      if ('nextPageToken' in result) {
+        if (typeof result.nextPageToken !== 'string') {
+          throw new Error('Google Drive returned an invalid file listing.');
+        }
+        pageToken = result.nextPageToken;
+      } else {
+        pageToken = undefined;
+      }
+    } while (pageToken);
+
+    return files;
   }
 
   private async downloadBackup(token: string, fileId: string): Promise<ExpenseSnapshot> {
+    return this.fromDriveBackup(await this.downloadJson(token, fileId));
+  }
+
+  private async downloadJson(token: string, fileId: string): Promise<unknown> {
     const response = await this.driveRequest(
       token,
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     );
-    const value: unknown = await response.json();
-    return this.fromDriveBackup(value);
+    return response.json();
   }
 
-  private async createBackupFile(
+  private async createJsonFile(
     token: string,
     folderId: string,
-    backup: DriveBackup,
-  ): Promise<void> {
+    name: string,
+    value: DriveIndex | DriveMonthBackup,
+  ): Promise<string> {
     const boundary = `ledger_${crypto.randomUUID().replaceAll('-', '')}`;
     const metadata = JSON.stringify({
-      name: DRIVE_FILE_NAME,
+      name,
       mimeType: 'application/json',
       parents: [folderId],
     });
     const body = new Blob(
       [
         `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n`,
-        `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(backup)}\r\n`,
+        `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(value)}\r\n`,
         `--${boundary}--`,
       ],
       { type: `multipart/related; boundary=${boundary}` },
     );
-    await this.driveRequest(
+    const response = await this.driveRequest(
       token,
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
       {
         method: 'POST',
         body,
       },
     );
+    const created: unknown = await response.json();
+    if (
+      !created ||
+      typeof created !== 'object' ||
+      !('id' in created) ||
+      typeof created.id !== 'string'
+    ) {
+      throw new Error('Google Drive did not return an ID for the new backup file.');
+    }
+    return created.id;
   }
 
-  private async updateBackupFile(
+  private async updateJsonFile(
     token: string,
     fileId: string,
-    backup: DriveBackup,
+    value: DriveIndex | DriveMonthBackup,
   ): Promise<void> {
     await this.driveRequest(
       token,
@@ -403,7 +598,7 @@ export class GoogleDriveSyncService {
       {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(backup),
+        body: JSON.stringify(value),
       },
     );
   }
@@ -471,12 +666,105 @@ export class GoogleDriveSyncService {
     return snapshot;
   }
 
-  private toDriveBackup(snapshot: ExpenseSnapshot): DriveBackup {
+  private fromDriveMonthBackup(value: unknown, month: string): ExpenseSnapshot {
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('version' in value) ||
+      value.version !== 2 ||
+      !('month' in value) ||
+      value.month !== month ||
+      !('days' in value) ||
+      !value.days ||
+      typeof value.days !== 'object' ||
+      Array.isArray(value.days)
+    ) {
+      throw new Error(`The Google Drive backup for ${month} has an invalid format.`);
+    }
+
+    const snapshot: ExpenseSnapshot = { days: {}, updatedAt: {} };
+    for (const [date, entry] of Object.entries(value.days)) {
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        date.slice(0, 7) !== month ||
+        !entry ||
+        typeof entry !== 'object'
+      ) {
+        throw new Error(`The Google Drive backup for ${month} has an invalid format.`);
+      }
+      const day = entry as { expenses?: unknown; updatedAt?: unknown };
+      if (
+        !Array.isArray(day.expenses) ||
+        typeof day.updatedAt !== 'string' ||
+        day.expenses.some((expense) => !this.isExpense(expense))
+      ) {
+        throw new Error(`The Google Drive backup for ${month} has an invalid format.`);
+      }
+      snapshot.days[date] = day.expenses;
+      snapshot.updatedAt[date] = day.updatedAt;
+    }
+    return snapshot;
+  }
+
+  private fromDriveIndex(value: unknown): DriveIndex {
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      !('version' in value) ||
+      value.version !== 2 ||
+      !('files' in value) ||
+      !value.files ||
+      typeof value.files !== 'object' ||
+      Array.isArray(value.files) ||
+      !Object.entries(value.files).every(
+        ([month, fileId]) => this.isMonth(month) && typeof fileId === 'string' && !!fileId,
+      ) ||
+      !('legacyImported' in value) ||
+      typeof value.legacyImported !== 'boolean'
+    ) {
+      throw new Error('The Google Drive backup index has an invalid format.');
+    }
+    const files: Record<string, string> = {};
+    for (const [month, fileId] of Object.entries(value.files)) {
+      if (!this.isMonth(month) || typeof fileId !== 'string' || !fileId) {
+        throw new Error('The Google Drive backup index has an invalid format.');
+      }
+      files[month] = fileId;
+    }
+    return {
+      version: 2,
+      files,
+      legacyImported: value.legacyImported,
+    };
+  }
+
+  private toDriveMonthBackup(month: string, snapshot: ExpenseSnapshot): DriveMonthBackup {
     const days: Record<string, DriveDay> = {};
     for (const [date, expenses] of Object.entries(snapshot.days)) {
       days[date] = { expenses, updatedAt: snapshot.updatedAt[date] ?? '' };
     }
-    return { version: 1, days };
+    return { version: 2, month, days };
+  }
+
+  private snapshotsEqual(left: ExpenseSnapshot, right: ExpenseSnapshot): boolean {
+    const serialize = (snapshot: ExpenseSnapshot) =>
+      Object.keys(snapshot.days)
+        .sort()
+        .map((date) => [date, snapshot.days[date], snapshot.updatedAt[date] ?? '']);
+    return JSON.stringify(serialize(left)) === JSON.stringify(serialize(right));
+  }
+
+  private indexesEqual(left: DriveIndex, right: DriveIndex): boolean {
+    const serializeFiles = (files: Record<string, string>) =>
+      Object.entries(files).sort(([monthA], [monthB]) => monthA.localeCompare(monthB));
+    return (
+      left.legacyImported === right.legacyImported &&
+      JSON.stringify(serializeFiles(left.files)) === JSON.stringify(serializeFiles(right.files))
+    );
+  }
+
+  private isMonth(value: string): boolean {
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
   }
 
   private isExpense(value: unknown): value is Expense {
