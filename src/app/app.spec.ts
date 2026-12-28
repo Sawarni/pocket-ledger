@@ -29,6 +29,35 @@ describe('App', () => {
     expect(compiled.querySelector('router-outlet')).toBeTruthy();
   });
 
+  it('keeps the existing green theme as the default', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.getAttribute('data-theme')).toBe('green');
+    expect(fixture.nativeElement.querySelector('.theme-picker select')?.value).toBe('green');
+  });
+
+  it('saves the selected theme and restores it when the app is recreated', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const select = fixture.nativeElement.querySelector('.theme-picker select') as HTMLSelectElement;
+    select.value = 'pink';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.getAttribute('data-theme')).toBe('pink');
+    expect(localStorage.getItem('pocket-ledger-theme')).toBe('pink');
+    fixture.destroy();
+
+    const restoredFixture = TestBed.createComponent(App);
+    restoredFixture.detectChanges();
+    expect(restoredFixture.nativeElement.getAttribute('data-theme')).toBe('pink');
+    expect(
+      (restoredFixture.nativeElement.querySelector('.theme-picker select') as HTMLSelectElement)
+        .value,
+    ).toBe('pink');
+  });
+
   it('shows whether the saved Drive folder has an active sign-in', () => {
     const drive = TestBed.inject(GoogleDriveSyncService);
     drive.folderId.set('folder-id');

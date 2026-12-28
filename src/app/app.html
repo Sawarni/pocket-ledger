@@ -17,8 +17,19 @@
         >
         <a routerLink="/dashboard" routerLinkActive="active">Dashboard</a>
       </nav>
+      <label class="theme-picker">
+        <span>Theme</span>
+        <select [value]="theme()" (change)="onThemeChange($event)" aria-label="Color theme">
+          @for (option of themes; track option.id) {
+            <option [value]="option.id" [selected]="theme() === option.id">{{ option.label }}</option>
+          }
+        </select>
+      </label>
       <span class="local-badge"><span></span> Local copy always kept</span>
     </div>
   </header>
+  @if (themeError()) {
+    <p class="theme-error" role="alert">{{ themeError() }}</p>
+  }
   <router-outlet />
 </div>
