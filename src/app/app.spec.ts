@@ -141,6 +141,40 @@ describe('App', () => {
     fixture.destroy();
   });
 
+  it('expands a category bar to show only matching expenses for the selected month', () => {
+    const store = TestBed.inject(ExpenseStore);
+    store.savedDays.set({
+      [store.todayDate]: [
+        { amount: 75, description: 'Birthday gift', category: 'one-off' },
+        { amount: 250, description: 'Groceries', category: 'essential' },
+      ],
+      '2020-01-01': [{ amount: 30, description: 'Old gift', category: 'one-off' }],
+    });
+
+    const fixture = TestBed.createComponent(DailyEntryPage);
+    fixture.detectChanges();
+    const compiled = fixture.nativeElement as HTMLElement;
+    const oneOffToggle = compiled.querySelector(
+      'button[aria-controls="category-details-one-off"]',
+    ) as HTMLButtonElement;
+
+    oneOffToggle.click();
+    fixture.detectChanges();
+
+    const details = compiled.querySelector('#category-details-one-off') as HTMLElement;
+    expect(oneOffToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(details.hidden).toBe(false);
+    expect(details.textContent).toContain('Birthday gift');
+    expect(details.textContent).not.toContain('Groceries');
+    expect(details.textContent).not.toContain('Old gift');
+
+    oneOffToggle.click();
+    fixture.detectChanges();
+    expect(oneOffToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hidden).toBe(true);
+    fixture.destroy();
+  });
+
   it('parses expense lines and normalizes category aliases', () => {
     const result = parseExpenseText(
       '200 OnWatch :essential\n45 Coffee :nonessential\n1200 Internet :fees\n75 Gift :oneoff',

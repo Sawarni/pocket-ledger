@@ -242,8 +242,15 @@
           </div>
           @for (category of store.categories; track category) {
             <div class="category-summary">
-              <div class="category-summary-top">
-                <span class="category-name">
+              <button
+                type="button"
+                class="category-summary-toggle"
+                [attr.aria-expanded]="expandedCategory() === category"
+                [attr.aria-controls]="'category-details-' + category"
+                (click)="toggleCategory(category)"
+              >
+                <span class="category-summary-top">
+                  <span class="category-name">
                   <span class="category-dot" [class]="'category-dot ' + category"></span>
                   {{ store.categoryLabels[category] }}
                   <span class="category-share">
@@ -254,11 +261,19 @@
                         : 0
                     }}%
                   </span>
+                  </span>
+                  <span class="category-summary-value">
+                  <strong>{{ store.formatMoney(store.categoryTotals()[category]) }}</strong>
+                  <span
+                    class="category-expand-indicator"
+                    [class.expanded]="expandedCategory() === category"
+                    aria-hidden="true"
+                    >⌄</span
+                  >
+                  </span>
                 </span>
-                <strong>{{ store.formatMoney(store.categoryTotals()[category]) }}</strong>
-              </div>
-              <div class="progress-track">
-                <span
+                <span class="progress-track">
+                  <span
                   class="progress-fill"
                   [class]="'progress-fill ' + category"
                   [style.width.%]="
@@ -266,7 +281,29 @@
                       ? (store.categoryTotals()[category] / store.monthTotal()) * 100
                       : 0
                   "
-                ></span>
+                  ></span>
+                </span>
+              </button>
+              <div
+                class="category-expense-list"
+                [id]="'category-details-' + category"
+                [hidden]="expandedCategory() !== category"
+              >
+                @if (expandedCategoryExpenses().length) {
+                  @for (item of expandedCategoryExpenses(); track $index) {
+                  <div class="category-expense-row">
+                    <time [attr.datetime]="item.date">{{ item.date | date: 'd MMM' }}</time>
+                    <span class="category-expense-description">{{
+                      item.expense.description
+                    }}</span>
+                    <strong>{{ store.formatMoney(item.expense.amount) }}</strong>
+                  </div>
+                  }
+                } @else if (expandedCategory() === category) {
+                  <p class="category-expense-empty">
+                  No {{ store.categoryLabels[category] }} expenses this month.
+                  </p>
+                }
               </div>
             </div>
           }

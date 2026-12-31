@@ -1,7 +1,7 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { ExpenseStore } from './expense-store';
-import { GoogleDriveSyncService } from './google-drive-sync.service';
+import { GoogleDriveSyncService, type ExpenseCategory } from './google-drive-sync.service';
 
 @Component({
   imports: [DatePipe, DecimalPipe],
@@ -11,6 +11,21 @@ import { GoogleDriveSyncService } from './google-drive-sync.service';
 export class DailyEntryPage {
   readonly store = inject(ExpenseStore);
   readonly drive = inject(GoogleDriveSyncService);
+  readonly expandedCategory = signal<ExpenseCategory | null>(null);
+  readonly expandedCategoryExpenses = computed(() => {
+    const category = this.expandedCategory();
+    if (!category) return [];
+
+    return this.store.monthEntries().flatMap(([date, expenses]) =>
+      expenses
+        .filter((expense) => expense.category === category)
+        .map((expense) => ({ date, expense })),
+    );
+  });
+
+  toggleCategory(category: ExpenseCategory): void {
+    this.expandedCategory.update((expanded) => (expanded === category ? null : category));
+  }
 
   exportMonth(): void {
     const rows = [['Date', 'Description', 'Category', 'Amount']];
