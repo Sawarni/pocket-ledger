@@ -246,6 +246,14 @@
                 <span class="category-name">
                   <span class="category-dot" [class]="'category-dot ' + category"></span>
                   {{ store.categoryLabels[category] }}
+                  <span class="category-share">
+                    {{
+                      store.monthTotal()
+                        ? ((store.categoryTotals()[category] / store.monthTotal()) * 100
+                          | number: '1.0-0')
+                        : 0
+                    }}%
+                  </span>
                 </span>
                 <strong>{{ store.formatMoney(store.categoryTotals()[category]) }}</strong>
               </div>

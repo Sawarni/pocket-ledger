@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { App } from './app';
+import { App, themeForExpenseTotal } from './app';
 import { ExpenseStore, parseExpenseText } from './expense-store';
 import {
   mergeExpenseSnapshots,
@@ -63,6 +63,39 @@ describe('App', () => {
     ).toBe('pink');
   });
 
+  it('maps expense totals to the automatic theme ranges', () => {
+    expect(themeForExpenseTotal(25_000)).toBe('green');
+    expect(themeForExpenseTotal(25_001)).toBe('blue');
+    expect(themeForExpenseTotal(50_000)).toBe('blue');
+    expect(themeForExpenseTotal(50_001)).toBe('orange');
+    expect(themeForExpenseTotal(75_000)).toBe('orange');
+    expect(themeForExpenseTotal(75_001)).toBe('pink');
+    expect(themeForExpenseTotal(100_000)).toBe('pink');
+    expect(themeForExpenseTotal(100_001)).toBe('red');
+  });
+
+  it('updates the active theme from the current month total when Auto is selected', () => {
+    const store = TestBed.inject(ExpenseStore);
+    const fixture = TestBed.createComponent(App);
+    store.savedDays.set({
+      [store.todayDate]: [{ amount: 25_001, description: 'Spending', category: 'essential' }],
+    });
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('.theme-picker select') as HTMLSelectElement;
+    select.value = 'auto';
+    select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.getAttribute('data-theme')).toBe('blue');
+
+    store.savedDays.set({
+      [store.todayDate]: [{ amount: 75_001, description: 'Spending', category: 'essential' }],
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.getAttribute('data-theme')).toBe('pink');
+    expect(localStorage.getItem('pocket-ledger-theme')).toBe('auto');
+  });
+
   it('shows whether the saved Drive folder has an active sign-in', () => {
     const drive = TestBed.inject(GoogleDriveSyncService);
     drive.folderId.set('folder-id');
@@ -85,6 +118,26 @@ describe('App', () => {
     expect(compiled.querySelector('.drive-session-note')).toBeNull();
     expect(compiled.querySelector('.drive-button')?.textContent).toContain('Sync now');
 
+    fixture.destroy();
+  });
+
+  it('shows each category share in the monthly glance', () => {
+    const store = TestBed.inject(ExpenseStore);
+    store.savedDays.set({
+      [store.todayDate]: [
+        { amount: 200, description: 'Groceries', category: 'essential' },
+        { amount: 100, description: 'Internet', category: 'fees' },
+      ],
+    });
+
+    const fixture = TestBed.createComponent(DailyEntryPage);
+    fixture.detectChanges();
+    const summaries = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.category-summary'),
+    );
+
+    expect(summaries[0].querySelector('.category-share')?.textContent?.trim()).toBe('67%');
+    expect(summaries[2].querySelector('.category-share')?.textContent?.trim()).toBe('33%');
     fixture.destroy();
   });
 

@@ -13,6 +13,8 @@ If a category is incomplete or misspelled, the daily entry form suggests a corre
 
 Save a day to keep it in this browser. The daily page shows monthly totals and can export a CSV. The Dashboard page shows calendar year-to-date totals by category and a month-by-month breakdown. Year-to-date includes saved entries dated January 1 through today.
 
+Choose **Auto** in the theme selector to match the color to this month's saved spending: green through 25,000, blue through 50,000, orange through 75,000, pink through 100,000, and red above 100,000.
+
 ## Optional Google Drive sync
 
 Drive sync keeps a small index and one JSON backup per month in a folder selected through Google Drive Picker. Local storage remains enabled as a local copy. To enable Drive sync:

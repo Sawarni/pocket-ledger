@@ -1,10 +1,10 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { ExpenseStore } from './expense-store';
 import { GoogleDriveSyncService } from './google-drive-sync.service';
 
 @Component({
-  imports: [DatePipe],
+  imports: [DatePipe, DecimalPipe],
   selector: 'app-daily-entry-page',
   templateUrl: './daily-entry-page.html',
 })
